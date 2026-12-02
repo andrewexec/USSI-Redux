@@ -3884,6 +3884,7 @@ export type SaveInstanceOptions = {
 --- @field CompressionMode string | boolean -- How to compress (make smaller) the binary file: `"zstd"`, `"lz4"`, or `false` for no compression. `true` means `"zstd"`. The old option `DisableCompression = true` means `false`. ___Default:___ `"zstd"`
 --- @field CompressionLevel number -- Compression level for zstd, from -7 to 22. A higher level makes a smaller file but takes longer. This is ignored for lz4 and when compression is off. ___Default:___ 9
 --- @field FilePath string | false -- File name to save to. You can include a folder. If the name has no extension, the script adds one based on `Binary` and `IsModel`. If you set this, the script overwrites an existing file and ignores `AvoidFileOverwrite`. ___Default:___ false
+--- @field UnderscoreFileNames boolean -- Replace spaces with underscores in auto-generated file names (for example, `place_Baseplate.rbxl`), making them easier to handle in scripts, terminals, and URLs without quoting. Ignored when `FilePath` is set. ___Default:___ false
 --- @field SafeMode boolean -- Disconnect the LocalPlayer from the game when saving starts. This turns on `KillAllScripts` and `BoostFPS` unless you set them yourself. **HIGHLY RECOMMENDED.** ___Default:___ false
 --- @field KillAllScripts boolean -- Close or disable other running scripts before saving. `SafeMode` turns this on. Some games stop responding to input after this. That is normal. **HIGHLY RECOMMENDED.** ___Default:___ false
 --- @field BoostFPS boolean -- Turn off 3D rendering while saving, then turn it back on. `SafeMode` turns this on. ___Default:___ false
@@ -3998,6 +3999,7 @@ export type SaveInstanceOptions = {
 --- `DisableCompression = true` sets `CompressionMode = false`. `Overwrite = true` sets `AvoidFileOverwrite = false`.
 --- The script reads these before your options, so you cannot change them after the script starts.
 --- @field DisableCompression string -- `CompressionMode`
+--- @field FileNameSpaces string -- `UnderscoreFileNames`
 --- @field NoDecompile string -- `Decompile`
 --- @field noscripts string -- `Decompile`
 --- @field NullifyScripts string -- `Decompile`
@@ -4237,6 +4239,7 @@ local function synsaveinstance(...: any): any
 		},
 		OptionsAliasesInverse = {
 			DisableCompression = "CompressionMode",
+			FileNameSpaces = "UnderscoreFileNames",
 			NoDecompile = "Decompile",
 			noscripts = "Decompile",
 			NullifyScripts = "Decompile",
@@ -4611,9 +4614,20 @@ local function synsaveinstance(...: any): any
 		return instance:IsA("LuaSourceContainer")
 	end
 
-	local function sanitizeFileName(str: string): string
+	local function cleanFileName(str: string): string
 		return string.sub(string.gsub(string.gsub(string.gsub(str, "[^%w _]", ""), " +", " "), " +$", ""), 1, 240)
 	end
+
+	local sanitizeFileName = if OPTIONS.UnderscoreFileNames
+		then function(str)
+			return string.sub(
+				string.match(string.gsub(string.gsub(str, "[^%w _]", ""), "[ _]+", "_"), "^_?(.*[^_])") or "",
+				1,
+				240
+			)
+		end
+		else cleanFileName
+
 
 	local EXEC_STATE_FILE = USSI_FOLDER .. "EXEC_STATE.json"
 	local EXEC_STATE_KEY
@@ -4627,7 +4641,7 @@ local function synsaveinstance(...: any): any
 				execVersion = "0"
 			end
 		end
-		EXEC_STATE_KEY = sanitizeFileName(execName .. "_" .. (execVersion :: string) .. "_" .. FULL_VERSION)
+		EXEC_STATE_KEY = cleanFileName(execName .. "_" .. (execVersion :: string) .. "_" .. FULL_VERSION)
 		if readfile then
 			local ok, decoded = pcall(function()
 				return service.HttpService:JSONDecode(readfile(EXEC_STATE_FILE))
