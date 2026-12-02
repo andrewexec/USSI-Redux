@@ -58,25 +58,38 @@ local service: any = setmetatable({}, {
 	end,
 })
 
-local StreamBuffer
-do
-	local filename = "StreamBuffer"
+local readfile = readfile
+local writefile = writefile
 
-	StreamBuffer = loadstring(
-		(game :: any):HttpGet("https://raw.githubusercontent.com/andrewexec/USSI-Redux-Toolkit/main/" .. filename .. ".luau", true),
-		filename
-	)()
+local USSI_FOLDER = "ussi_cache/"
+
+pcall(makefolder, USSI_FOLDER)
+
+local function loadSomeHub(filename)
+	local cache = USSI_FOLDER .. filename .. ".luau"
+	local function fetch(base)
+		local ok, src = pcall(game.HttpGet, game, base .. filename .. ".luau", true)
+		return ok and src and src ~= "" and loadstring(src, filename), src
+	end
+	local fn, src = fetch("https://raw.githubusercontent.com/andrewexec/USSI-Redux-Toolkit/main/")
+	if not fn then
+		fn, src = fetch("https://codeberg.org/phoriah/SomeHub/raw/branch/main/")
+	end
+	if fn then
+		pcall(writefile, cache, src)
+	else
+		local ok, cached = pcall(readfile, cache)
+		fn = ok and cached and cached ~= "" and loadstring(cached, filename)
+	end
+	return assert(fn, "Failed to load " .. filename)()
 end
+
+local StreamBuffer = loadSomeHub("StreamBuffer")
 
 local global_container
 do
-	local filename = "UniversalMethodFinder"
-
 	local finder
-	finder, global_container = loadstring(
-		(game :: any):HttpGet("https://raw.githubusercontent.com/andrewexec/USSI-Redux-Toolkit/main/" .. filename .. ".luau", true),
-		filename
-	)()
+	finder, global_container = loadSomeHub("UniversalMethodFinder")
 
 	finder({
 		-- request = 'string.find(...,"request",nil,true) and not string.find(...,"internal",nil,true)',
@@ -122,8 +135,6 @@ local zstdcompress: any = zstdcompress
 local appendfile: any = appendfile
 local delfile: ((path: string) -> ())? = delfile
 local isfile: ((path: string) -> boolean)? = isfile
-local readfile: (path: string) -> string = readfile
-local writefile: any = writefile
 
 local getscriptbytecode = global_container.getscriptbytecode -- * A lot of assumptions are made based on whether this function is defined or not. So in certain edge cases, like if the environment defines "decompile" or "getscripthash" function yet doesn't define this function there might be loss of functionality of the saveinstance. Although that would be very rare and weird
 local base64encode = global_container.base64encode
@@ -184,11 +195,6 @@ end
 
 local CLIENT_VERSION = tonumber(string.match(FULL_VERSION, "%d+%.(%d+)")) or 9e9
 local __BREAK = "__BREAK" .. service.HttpService:GenerateGUID(false)
-local USSI_FOLDER = "ussi_cache/"
-
-pcall(function()
-	makefolder(USSI_FOLDER)
-end)
 
 local REFLECTION_FILTER = {
 	Security = SecurityCapabilities.new(unpack(Enum.SecurityCapability:GetEnumItems())),
@@ -3878,6 +3884,7 @@ export type SaveInstanceOptions = {
 --- @field CompressionMode string | boolean -- How to compress (make smaller) the binary file: `"zstd"`, `"lz4"`, or `false` for no compression. `true` means `"zstd"`. The old option `DisableCompression = true` means `false`. ___Default:___ `"zstd"`
 --- @field CompressionLevel number -- Compression level for zstd, from -7 to 22. A higher level makes a smaller file but takes longer. This is ignored for lz4 and when compression is off. ___Default:___ 9
 --- @field FilePath string | false -- File name to save to. You can include a folder. If the name has no extension, the script adds one based on `Binary` and `IsModel`. If you set this, the script overwrites an existing file and ignores `AvoidFileOverwrite`. ___Default:___ false
+--- @field UnderscoreFileNames boolean -- Replace spaces with underscores in auto-generated file names (for example, `place_Baseplate.rbxl`), making them easier to handle in scripts, terminals, and URLs without quoting. Ignored when `FilePath` is set. ___Default:___ false
 --- @field SafeMode boolean -- Disconnect the LocalPlayer from the game when saving starts. This turns on `KillAllScripts` and `BoostFPS` unless you set them yourself. **HIGHLY RECOMMENDED.** ___Default:___ false
 --- @field KillAllScripts boolean -- Close or disable other running scripts before saving. `SafeMode` turns this on. Some games stop responding to input after this. That is normal. **HIGHLY RECOMMENDED.** ___Default:___ false
 --- @field BoostFPS boolean -- Turn off 3D rendering while saving, then turn it back on. `SafeMode` turns this on. ___Default:___ false
@@ -3992,6 +3999,7 @@ export type SaveInstanceOptions = {
 --- `DisableCompression = true` sets `CompressionMode = false`. `Overwrite = true` sets `AvoidFileOverwrite = false`.
 --- The script reads these before your options, so you cannot change them after the script starts.
 --- @field DisableCompression string -- `CompressionMode`
+--- @field FileNameSpaces string -- `UnderscoreFileNames`
 --- @field NoDecompile string -- `Decompile`
 --- @field noscripts string -- `Decompile`
 --- @field NullifyScripts string -- `Decompile`
@@ -4010,8 +4018,33 @@ export type SaveInstanceOptions = {
 		SSI = "saveinstance",
 	}
 
-	local synsaveinstance = loadstring(game:HttpGet(Params.RepoURL .. Params.SSI .. ".luau", true), Params.SSI)()
+	local Cache = "ussi_cache/" .. Params.SSI .. ".luau"
+	local function loadRemote(base)
+		local ok, src = pcall(game.HttpGet, game, base .. Params.SSI .. ".luau", true)
+		if not ok or type(src) ~= "string" or src == "" then
+			return nil
+		end
+		local fn = loadstring(src, Params.SSI)
+		if type(fn) == "function" then
+			return fn, src
+		end
+	end
+	local fn, src = loadRemote(Params.RepoURL)
+	if not fn and Params.BackupURL and Params.BackupURL ~= "" then
+		fn, src = loadRemote(Params.BackupURL)
+	end
+	if fn then
+		if writefile then
+			task.spawn(function()
+			pcall(makefolder, Params.USSI_FOLDER)
+			pcall(writefile, Cache, src)
+		end)
+		end
+	elseif isfile and readfile and isfile(Cache) then
+		fn = loadstring(readfile(Cache), Params.SSI)
+	end
 
+	local synsaveinstance = assert(type(fn) == "function" and fn, "Failed to load " .. Params.SSI)()
 	local SaveInstanceOptions = { SafeMode = true, DecompileTimeout = 15, SaveBytecode = true }
 
 	synsaveinstance(SaveInstanceOptions)
@@ -4206,6 +4239,7 @@ local function synsaveinstance(...: any): any
 		},
 		OptionsAliasesInverse = {
 			DisableCompression = "CompressionMode",
+			FileNameSpaces = "UnderscoreFileNames",
 			NoDecompile = "Decompile",
 			noscripts = "Decompile",
 			NullifyScripts = "Decompile",
@@ -4580,9 +4614,20 @@ local function synsaveinstance(...: any): any
 		return instance:IsA("LuaSourceContainer")
 	end
 
-	local function sanitizeFileName(str: string): string
+	local function cleanFileName(str: string): string
 		return string.sub(string.gsub(string.gsub(string.gsub(str, "[^%w _]", ""), " +", " "), " +$", ""), 1, 240)
 	end
+
+	local sanitizeFileName = if OPTIONS.UnderscoreFileNames
+		then function(str)
+			return string.sub(
+				string.match(string.gsub(string.gsub(str, "[^%w _]", ""), "[ _]+", "_"), "^_?(.*[^_])") or "",
+				1,
+				240
+			)
+		end
+		else cleanFileName
+
 
 	local EXEC_STATE_FILE = USSI_FOLDER .. "EXEC_STATE.json"
 	local EXEC_STATE_KEY
@@ -4596,7 +4641,7 @@ local function synsaveinstance(...: any): any
 				execVersion = "0"
 			end
 		end
-		EXEC_STATE_KEY = sanitizeFileName(execName .. "_" .. (execVersion :: string) .. "_" .. FULL_VERSION)
+		EXEC_STATE_KEY = cleanFileName(execName .. "_" .. (execVersion :: string) .. "_" .. FULL_VERSION)
 		if readfile then
 			local ok, decoded = pcall(function()
 				return service.HttpService:JSONDecode(readfile(EXEC_STATE_FILE))
@@ -4726,22 +4771,38 @@ local function synsaveinstance(...: any): any
 			placename = hasExtension and FilePath or (FilePath .. filetype)
 		else
 			if not cachedPlaceName then
-				local ok, info =
-					pcall(service.MarketplaceService.GetProductInfoAsync, service.MarketplaceService, game.PlaceId)
-				if ok then
-					cachedPlaceName = info.Name
-					USSI.PlaceName = cachedPlaceName
+				local placeId = game.PlaceId
+				local ok, pages = pcall(service.AssetService.GetGamePlacesAsync, service.AssetService)
+				if ok and pages then
+					while true do
+						local okPage, items = pcall(pages.GetCurrentPage, pages)
+						if okPage and items then
+							for _, entry in items do
+								if entry.PlaceId == placeId then
+									cachedPlaceName = entry.Name
+									break
+								end
+							end
+						end
+						if cachedPlaceName or pages.IsFinished then
+							break
+						end
+						if not pcall(pages.AdvanceToNextPageAsync, pages) then
+							break
+						end
+					end
 				end
-			end
-
-			local PlaceName = cachedPlaceName and (game.PlaceId .. " " .. cachedPlaceName) or game.PlaceId
-			if IsModel then
-				placename = sanitizeFileName("model " .. PlaceName .. " " .. (Object or tmp[1] or game):GetFullName())
-			else
-				placename = sanitizeFileName("place " .. PlaceName)
+				if not cachedPlaceName then
+					local okInfo, info =
+						pcall(service.MarketplaceService.GetProductInfoAsync, service.MarketplaceService, placeId)
+					if okInfo and info then
+						cachedPlaceName = info.Name
+					end
+				end
+				USSI.PlaceName = cachedPlaceName
 			end
 		end
-
+		
 		if FilePath then
 		elseif OPTIONS.AvoidFileOverwrite and isfile then
 			local counter = 0
