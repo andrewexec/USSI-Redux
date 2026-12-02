@@ -9,35 +9,30 @@ An archive of [github@luau's project](https://web.archive.org/web/20260426045357
 local Params = {
 	RepoURL = "https://raw.githubusercontent.com/andrewexec/USSI-Redux/main/",
 	BackupURL = "https://codeberg.org/phoriah/UniversalSynSaveInstance/raw/branch/main/",
-	SSI = "saveinstance",
+	USSI = "saveinstance",
+	Extension = ".luau",
+	USSI_FOLDER = "ussi_cache/",
 }
-local Cache = "ussi_cache/" .. Params.SSI .. ".luau"
-local function loadRemote(base)
-	local ok, src = pcall(game.HttpGet, game, base .. Params.SSI .. ".luau", true)
-	if not ok or type(src) ~= "string" or src == "" then
-		return nil
-	end
-	local fn = loadstring(src, Params.SSI)
-	if type(fn) == "function" then
-		return fn, src
-	end
+local Cache = Params.USSI_FOLDER .. Params.USSI .. Params.Extension
+local function fetch(url)
+	local ok, src = pcall(game.HttpGet, game, url .. Params.USSI .. Params.Extension, true)
+	return ok and src and src ~= "" and loadstring(src, Params.USSI), src
 end
-local fn, src = loadRemote(Params.RepoURL)
-if not fn and Params.BackupURL and Params.BackupURL ~= "" then
-	fn, src = loadRemote(Params.BackupURL)
+local fn, src = fetch(Params.RepoURL)
+if not fn and Params.BackupURL then
+	fn, src = fetch(Params.BackupURL)
 end
 if fn then
-	if writefile then
-		if makefolder then
-			pcall(makefolder, "ussi_cache")
-		end
+	task.spawn(function()
+		pcall(makefolder, Params.USSI_FOLDER)
 		pcall(writefile, Cache, src)
-	end
-elseif isfile and readfile and isfile(Cache) then
-	fn = loadstring(readfile(Cache), Params.SSI)
+	end)
+else
+	local ok, cached = pcall(readfile, Cache)
+	fn = ok and cached and cached ~= "" and loadstring(cached, Params.USSI)
 end
-local synsaveinstance = assert(type(fn) == "function" and fn, "Failed to load " .. Params.SSI)()
-local Options = {} -- Documentation here https://andrewexec.github.io/USSI-Redux/api/UniversalSynSaveInstance
+local synsaveinstance = assert(fn, "Failed to load " .. Params.USSI)()
+local Options = {} -- Documentation: https://andrewexec.github.io/USSI-Redux/api/UniversalSynSaveInstance | https://phoriah.codeberg.page/UniversalSynSaveInstance/api/UniversalSynSaveInstance
 synsaveinstance(Options)
 ```
 # Universal Syn Save Instance

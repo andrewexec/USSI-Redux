@@ -4033,10 +4033,10 @@ export type SaveInstanceOptions = {
 	end
 	if fn then
 		if writefile then
-			if makefolder then
-				pcall(makefolder, "ussi_cache")
-			end
+			task.spawn(function()
+			pcall(makefolder, Params.USSI_FOLDER)
 			pcall(writefile, Cache, src)
+		end)
 		end
 	elseif isfile and readfile and isfile(Cache) then
 		fn = loadstring(readfile(Cache), Params.SSI)
